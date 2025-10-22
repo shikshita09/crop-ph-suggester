@@ -14,7 +14,7 @@ st.write("This application suggests optimal pH values for different crops using 
 st.write("Select a crop and soil type from the dropdowns below and click the button to get the recommended pH value for optimal growth.")
 
 # Create hardcoded dataset with crops, soil types, and their optimal pH values
-@st.cache_data
+@st.cache_data(show_spinner=False)
 def create_dataset():
     """Create and return the crop pH dataset with soil type information"""
     # Expanded dataset with different soil types for each crop
@@ -51,7 +51,7 @@ def create_dataset():
     return pd.DataFrame(crop_data)
 
 # Create and train multiple machine learning models
-@st.cache_resource
+@st.cache_resource(show_spinner=False)
 def train_models():
     """Create and train multiple ML models with crop and soil type features"""
     # Get the dataset
@@ -117,60 +117,53 @@ selected_model = st.selectbox(
 )
 
 # Button to get pH suggestion
-if st.button("Get pH Suggestion", type="primary"):
-    try:
-        # Encode the selected crop and soil type
-        crop_encoded = crop_encoder.transform([selected_crop])[0]
-        soil_encoded = soil_encoder.transform([selected_soil])[0]
-        
-        # Combine features
-        features = np.array([[crop_encoded, soil_encoded]])
-        
-        # Make predictions with selected model
-        model = models[selected_model]
-        predicted_ph = model.predict(features)[0]
-        
-        # Calculate prediction range for ensemble models
-        if selected_model == 'Random Forest':
-            # Get predictions from all trees for confidence interval
-            tree_predictions = [tree.predict(features)[0] for tree in model.estimators_]
-            confidence_lower = np.percentile(tree_predictions, 25)
-            confidence_upper = np.percentile(tree_predictions, 75)
-            
-            st.success(f"🌱 **Recommended pH for {selected_crop} in {selected_soil} soil:** {predicted_ph:.1f}")
-            st.info(f"📊 **Prediction Range:** {confidence_lower:.1f} - {confidence_upper:.1f} (25th-75th percentile)")
-        else:
-            st.success(f"🌱 **Recommended pH for {selected_crop} in {selected_soil} soil:** {predicted_ph:.1f}")
-        
-        # Additional information
-        st.info(f"The optimal pH for {selected_crop} in {selected_soil} soil is around {predicted_ph:.1f}. " +
-                "Soil type affects nutrient availability and pH buffering capacity.")
-        
-        # Compare with other models
-        st.subheader("Model Comparison")
-        comparison_data = []
-        for model_name, model_obj in models.items():
-            pred = model_obj.predict(features)[0]
-            comparison_data.append({'Model': model_name, 'pH Prediction': round(pred, 2)})
-        
-        comparison_df = pd.DataFrame(comparison_data)
-        st.dataframe(comparison_df, width='stretch')
-        
-        # Store prediction for potential export
-        if 'predictions' not in st.session_state:
-            st.session_state.predictions = []
-        
-        prediction_record = {
-            'Crop': selected_crop,
-            'Soil Type': selected_soil,
-            'Model Used': selected_model,
-            'pH Prediction': round(predicted_ph, 2),
-            'Timestamp': pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')
-        }
-        st.session_state.predictions.append(prediction_record)
-        
-    except Exception as e:
-        st.error(f"An error occurred while predicting pH: {str(e)}")
+# Button to get pH suggestion
+if st.button("Get pH Suggestion", type="primary", key="predict_button"):
+    # ✅ Avoid duplicate predictions on rerun
+    if 'last_prediction' not in st.session_state or (
+        st.session_state['last_prediction'] != (selected_crop, selected_soil, selected_model)
+    ):
+        try:
+            # Encode the selected crop and soil type
+            crop_encoded = crop_encoder.transform([selected_crop])[0]
+            soil_encoded = soil_encoder.transform([selected_soil])[0]
+
+            # Combine features
+            features = np.array([[crop_encoded, soil_encoded]])
+
+            # Make predictions with selected model
+            model = models[selected_model]
+            predicted_ph = model.predict(features)[0]
+
+            # Save last prediction to prevent re-trigger loop
+            st.session_state['last_prediction'] = (selected_crop, selected_soil, selected_model)
+
+            # Display results
+            if selected_model == 'Random Forest':
+                tree_predictions = [tree.predict(features)[0] for tree in model.estimators_]
+                confidence_lower = np.percentile(tree_predictions, 25)
+                confidence_upper = np.percentile(tree_predictions, 75)
+
+                st.success(f"🌱 **Recommended pH for {selected_crop} in {selected_soil} soil:** {predicted_ph:.1f}")
+                st.info(f"📊 **Prediction Range:** {confidence_lower:.1f} - {confidence_upper:.1f} (25th–75th percentile)")
+            else:
+                st.success(f"🌱 **Recommended pH for {selected_crop} in {selected_soil} soil:** {predicted_ph:.1f}")
+
+            # Add to predictions history
+            if 'predictions' not in st.session_state:
+                st.session_state['predictions'] = []
+
+            prediction_record = {
+                'Crop': selected_crop,
+                'Soil Type': selected_soil,
+                'Model Used': selected_model,
+                'pH Prediction': round(predicted_ph, 2),
+                'Timestamp': pd.Timestamp.now().strftime('%Y-%m-%d %H:%M:%S')
+            }
+            st.session_state['predictions'].append(prediction_record)
+
+        except Exception as e:
+            st.error(f"An error occurred while predicting pH: {str(e)}")
 
 # Data Visualization Section
 st.subheader("📊 Data Visualization")
